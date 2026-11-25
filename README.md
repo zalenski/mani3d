@@ -1,0 +1,19 @@
+# Manifold
+
+From the repo root, run `cd manifold` and `npm ci`. For Python models, set up the local pyenv environment once:
+
+```sh
+pyenv virtualenv 3.14.0 manifold
+python -m pip install -r requirements.txt
+```
+
+The [.python-version](.python-version) file selects `manifold` in this directory. Preview or export with the same options:
+
+```sh
+npm run dev -- 2026/groddnet-2026-03.py --parts grace,plate --spacing 2.4
+npm run export -- 2026/groddnet-2026-03.py --parts grace,plate --spacing 2.4 --out kitchen.3mf
+```
+
+Use the [Python model](2026/groddnet-2026-03.py) or its [TypeScript counterpart](2026/groddnet-2026-03.ts). Saving a model or helper in this directory tree rebuilds the view. Click the background or press **P** to toggle the side panel. Part checkboxes and parameter edits update the model, URL and export command as you work.
+
+A Python model exposes `defaults` (setting names and values) and `parts` (named functions accepting the settings and selected names and returning a Manifold). Only selected parts are built. Omit `--parts` to build all of them. Each part becomes a named PrusaSlicer object. The default output is the project's basename with a `.3mf` extension.

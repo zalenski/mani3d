@@ -1,0 +1,269 @@
+import '@google/model-viewer';
+
+const viewer = document.querySelector('model-viewer');
+const status = document.querySelector('output');
+const panel = document.querySelector('aside');
+const form = panel.querySelector('form');
+const command = panel.querySelector('code');
+const download = panel.querySelector('a');
+const copy = panel.querySelector('[data-copy]');
+const { project, defaults } = await (await fetch('/project.json')).json();
+const filename = project.split('/').pop();
+panel.querySelector('strong').textContent = filename;
+viewer.alt = '3D model from ' + project;
+document.title = project + ' · Manifold';
+if (location.pathname === '/') {
+    const initial = new URLSearchParams({ ...defaults, ...Object.fromEntries(new URLSearchParams(location.search)) });
+    const url = new URL('view', location.href);
+    url.search = initial.toString();
+    history.replaceState(null, '', url);
+}
+
+function shellArg(value) {
+    if (/^[\w./,=-]+$/.test(value)) {
+        return value;
+    }
+    return "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
+function options() {
+    return new URLSearchParams(location.search);
+}
+
+function updateActions(query) {
+    const args = ['npm', 'run', 'export', '--', project];
+    for (const [key, value] of query) {
+        args.push('--' + key + '=' + value);
+    }
+    command.textContent = args.map(shellArg).join(' ');
+    download.href = '/export.3mf?' + query;
+    download.download = filename.replace(/\.[^.]+$/, '') + '.3mf';
+    const empty = query.get('parts') === '';
+    download.hidden = empty;
+    copy.disabled = empty;
+}
+
+function group(name) {
+    const fields = document.createElement('fieldset');
+    const legend = document.createElement('legend');
+    legend.textContent = name;
+    fields.append(legend);
+    return fields;
+}
+
+function control(fields, name, type) {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = type;
+    if (type === 'checkbox') {
+        label.append(input, name);
+    } else {
+        label.append(name, input);
+    }
+    fields.append(label);
+    return input;
+}
+
+let timer;
+let revision = 0;
+function changeOption(key, value, delay = 0) {
+    const url = new URL(location.href);
+    if (value === null) {
+        url.searchParams.delete(key);
+    } else {
+        url.searchParams.set(key, value);
+    }
+    history.replaceState(null, '', url);
+    updateActions(url.searchParams);
+    revision++;
+    clearTimeout(timer);
+    timer = setTimeout(refresh, delay);
+}
+
+function drawControls({ partNames = [], defaults: settings = {} }) {
+    const query = options();
+    const fields = [];
+    if (partNames.length) {
+        const parts = group('Parts');
+        const raw = query.get('parts');
+        const selected = raw === null || raw === 'all' ? partNames : raw.split(',').map(s => s.trim());
+        for (const name of partNames) {
+            const input = control(parts, name, 'checkbox');
+            input.value = name;
+            input.checked = selected.includes(name);
+            input.onchange = () => {
+                const checked = [...parts.querySelectorAll(':checked')].map(el => el.value);
+                changeOption('parts', checked.length === partNames.length ? null : checked.join(','));
+            };
+        }
+        fields.push(parts);
+    }
+    if (Object.keys(settings).length) {
+        const parameters = group('Parameters');
+        for (const [key, fallback] of Object.entries(settings)) {
+            const type = { number: 'number', string: 'text', boolean: 'checkbox' }[typeof fallback];
+            const input = control(parameters, key, type);
+            const value = query.get(key) ?? String(fallback);
+            if (type === 'checkbox') {
+                input.checked = value === 'true';
+                input.onchange = () => changeOption(key, input.checked === fallback ? null : String(input.checked));
+            } else {
+                input.step = 'any';
+                input.value = value;
+                input.oninput = () => {
+                    if (!input.validity.badInput) {
+                        const raw = input.value;
+                        changeOption(key, raw === '' || raw === String(fallback) ? null : raw, 180);
+                    }
+                };
+                input.onblur = () => {
+                    if (input.value === '') {
+                        input.value = String(fallback);
+                    }
+                };
+            }
+        }
+        fields.push(parameters);
+    }
+    form.replaceChildren(...fields);
+}
+
+let schemaRequest = 0;
+async function loadControls() {
+    const id = ++schemaRequest;
+    try {
+        const response = await fetch('/controls.json');
+        const schema = await response.json();
+        if (!response.ok) {
+            throw new Error(schema.error);
+        }
+        if (id === schemaRequest) {
+            drawControls(schema);
+        }
+    } catch (error) {
+        if (id === schemaRequest) {
+            form.textContent = error.message;
+        }
+    }
+}
+
+function openPanel() {
+    if (panel.hidden) {
+        panel.hidden = false;
+        loadControls();
+    }
+}
+function closePanel() {
+    panel.hidden = true;
+    viewer.focus();
+}
+
+function togglePanel() {
+    if (panel.hidden) {
+        openPanel();
+    } else {
+        closePanel();
+    }
+}
+
+let press;
+viewer.addEventListener('pointerdown', event => {
+    press = [event.clientX, event.clientY];
+});
+viewer.addEventListener('click', event => {
+    if (press && Math.hypot(event.clientX - press[0], event.clientY - press[1]) < 4
+        && !viewer.positionAndNormalFromPoint(event.clientX, event.clientY)) {
+        togglePanel();
+    }
+});
+window.addEventListener('keydown', event => {
+    if (!panel.hidden && event.key === 'Escape') {
+        closePanel();
+    } else if (event.key.toLowerCase() === 'p' && !event.ctrlKey && !event.metaKey && !event.altKey
+        && !event.target.matches('input, textarea, [contenteditable]')) {
+        event.preventDefault();
+        togglePanel();
+    }
+});
+form.onsubmit = event => event.preventDefault();
+panel.querySelector('[data-close]').onclick = closePanel;
+copy.onclick = async () => {
+    try {
+        await navigator.clipboard.writeText(command.textContent);
+    } catch {
+        const range = document.createRange();
+        range.selectNodeContents(command);
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(range);
+    }
+};
+
+let viewedParts;
+let cameraMoved = false;
+const initialCamera = { cameraOrbit: viewer.cameraOrbit, cameraTarget: viewer.cameraTarget, fieldOfView: viewer.fieldOfView };
+viewer.addEventListener('camera-change', event => {
+    if (event.detail.source === 'user-interaction') {
+        cameraMoved = true;
+    }
+});
+
+function replaceModel(src, parts) {
+    const previous = viewer.getAttribute('src');
+    if (src && viewer.loaded && parts === viewedParts && cameraMoved) {
+        const { theta, phi, radius } = viewer.getCameraOrbit();
+        const { x, y, z } = viewer.getCameraTarget();
+        viewer.cameraOrbit = `${theta}rad ${phi}rad ${radius}m`;
+        viewer.cameraTarget = `${x}m ${y}m ${z}m`;
+        viewer.fieldOfView = `${viewer.getFieldOfView()}deg`;
+    } else if (parts !== viewedParts) {
+        Object.assign(viewer, initialCamera);
+        cameraMoved = false;
+    }
+    viewedParts = parts;
+    if (src) {
+        viewer.src = src;
+    } else {
+        viewer.removeAttribute('src');
+    }
+    if (previous) {
+        URL.revokeObjectURL(previous);
+    }
+}
+
+async function refresh() {
+    const requested = ++revision;
+    const query = options();
+    updateActions(query);
+    if (query.get('parts') === '') {
+        replaceModel(null);
+        status.textContent = 'Select a part to preview.';
+        return;
+    }
+    status.textContent = 'Building model…';
+    try {
+        const response = await fetch('/preview.glb?' + query);
+        if (!response.ok) {
+            throw new Error(await response.text());
+        }
+        const model = await response.blob();
+        if (requested === revision) {
+            replaceModel(URL.createObjectURL(model), query.get('parts'));
+            status.textContent = '';
+        }
+    } catch (error) {
+        if (requested === revision) {
+            status.textContent = error.message;
+        }
+    }
+}
+
+function reload() {
+    clearTimeout(timer);
+    if (!panel.hidden) {
+        loadControls();
+    }
+    refresh();
+}
+window.addEventListener('popstate', reload);
+import.meta.hot.on('model-changed', reload);
+refresh();
