@@ -113,11 +113,54 @@ def mirroring(normal=X, mid=O):
     return _about(np.eye(3) - 2*np.outer(n, n), mid)
 
 
-def _frame(axis, mid):
+def _frame(axis, mid, toward=None):
     z = _unit(axis)
-    reference = X if abs(z[0]) < 0.9 else Y
-    x = _unit(reference - z*np.dot(reference, z))
+    if toward is None:
+        toward = X if abs(z[0]) < 0.9 else Y
+    reference = _unit(toward)
+    radial = reference - z*np.dot(reference, z)
+    if np.linalg.norm(radial) < 1e-12:
+        raise ValueError("toward must have a component perpendicular to the axis")
+    x = _unit(radial)
     return basis(x, np.cross(z, x), z, mid)
+
+
+def _check_angle(angle):
+    if not 0 < angle <= 360:
+        raise ValueError("Sweep angles must be in (0, 360] degrees")
+
+
+def _circle_profile(radius, segments, frame, toward2, angle2, chord):
+    """Closed profile in (outward, axial) coordinates at the sweep midpoint."""
+    if angle2 == 360:
+        return CrossSection.circle(radius, segments)
+    _check_angle(angle2)
+    center = 0.0
+    if toward2 is not None:
+        direction = _unit(toward2)
+        outward, axial = np.dot(direction, frame[:, 0]), np.dot(direction, frame[:, 2])
+        if math.hypot(outward, axial) < 1e-12:
+            raise ValueError("toward2 must have a component in the radial-axial plane")
+        center = math.degrees(math.atan2(axial, outward))
+    # Include the exact midpoint and both ends, even for a very short chord.
+    per_turn = segments or get_circular_segments(radius)
+    half_steps = max(1, math.ceil(per_turn * angle2 / 720))
+    angles = np.deg2rad(np.linspace(center - angle2/2, center + angle2/2, 2*half_steps + 1))
+    arc = radius * np.column_stack((np.cos(angles), np.sin(angles)))
+    return CrossSection([arc if chord else np.vstack(((0, 0), arc))])
+
+
+def _sweep(profile, angle, segments, frame):
+    _check_angle(angle)
+    if profile.is_empty():
+        return Manifold()
+    if angle == 360:
+        return profile.revolve(segments).transform(frame)
+    # revolve takes divisions for this sweep; mani3d takes segments per full turn.
+    per_turn = segments or get_circular_segments(profile.bounds()[2])
+    divisions = max(3, int(per_turn * angle / 360))
+    solid = profile.revolve(divisions, angle).rotate(-angle/2 * Z)
+    return solid.transform(frame)
 
 
 def _solid(vertices, triangles):
@@ -130,7 +173,13 @@ def _solid(vertices, triangles):
 
 
 class Shapes:
-    """Construct standalone Manifold solids with full edge and axis vectors."""
+    """Construct standalone Manifold solids with full edge and axis vectors.
+
+    Angles are full openings in degrees. The projected world vector toward
+    bisects the sweep. Its default is projected X (Y for nearly X-aligned axes).
+    At that meridian, toward2 bisects the profile arc in the outward/axis plane
+    and defaults to outward. chord closes the arc directly across its ends.
+    """
 
     @staticmethod
     def box(a, b, c, mid=O):
@@ -138,35 +187,60 @@ class Shapes:
         return Manifold.cube(center=True).transform(basis(a, b, c, mid))
 
     @staticmethod
-    def cone(r1, r2, axis, mid=O, *, segments=0):
+    def cone(r1, r2, axis, mid=O, *, toward=None, angle=360, segments=0):
         """r1 is at mid-axis/2, r2 at mid+axis/2. Either can be zero."""
-        frame = _frame(axis, mid)
-        solid = Manifold.cylinder(np.linalg.norm(axis), r1, r2, segments, center=True)
-        return solid.transform(frame)
+        height = np.linalg.norm(axis)
+        if angle == 360:
+            solid = Manifold.cylinder(height, r1, r2, segments, center=True)
+            return solid.transform(_frame(axis, mid))
+        if r2 < 0:
+            r2 = r1  # Manifold's default upper radius.
+        if r1 < 0 or max(r1, r2) == 0:
+            raise ValueError("Expected nonnegative radii with at least one positive radius")
+        half = height/2
+        profile = CrossSection([[(0, -half), (r1, -half), (r2, half), (0, half)]])
+        return _sweep(profile, angle, segments, _frame(axis, mid, toward))
 
     @staticmethod
-    def cyl(radius, axis, mid=O, *, segments=0):
-        return Shapes.cone(radius, radius, axis, mid, segments=segments)
+    def cyl(radius, axis, mid=O, *, toward=None, angle=360, segments=0):
+        return Shapes.cone(radius, radius, axis, mid, toward=toward, angle=angle, segments=segments)
 
     @staticmethod
-    def pipe(outer, inner, axis, mid=O, *, segments=0):
+    def pipe(outer, inner, axis, mid=O, *, toward=None, angle=360, segments=0):
         if not 0 < inner < outer:
             raise ValueError("Expected 0 < inner radius < outer radius")
         height = np.linalg.norm(axis)
+        if angle != 360:
+            profile = CrossSection.square((outer - inner, height)).translate((inner, -height/2))
+            return _sweep(profile, angle, segments, _frame(axis, mid, toward))
         segments = segments or get_circular_segments(outer)
         outside = Manifold.cylinder(height, outer, outer, segments, center=True)
         inside = Manifold.cylinder(height, inner, inner, segments, center=True)
         return (outside - inside).transform(_frame(axis, mid))
 
     @staticmethod
-    def sphere(radius, mid=O, *, segments=0):
-        return Manifold.sphere(radius, segments).translate(mid)
+    def sphere(radius, mid=O, *, axis=Z, toward=None, angle=360, toward2=None, angle2=360,
+               chord=False, segments=0):
+        """Sweep the nonnegative radial half of a meridian profile around axis."""
+        if angle == angle2 == 360:
+            return Manifold.sphere(radius, segments).translate(mid)
+        frame = _frame(axis, mid, toward)
+        per_turn = segments or get_circular_segments(radius)
+        # Put vertices at both poles of a full meridian circle.
+        profile_segments = 4*math.ceil(per_turn/4) if angle2 == 360 else per_turn
+        profile = _circle_profile(radius, profile_segments, frame, toward2, angle2, chord)
+        if angle2 != 360:
+            meridian = CrossSection.square((radius, 2*radius)).translate((0, -radius))
+            profile = profile ^ meridian
+        return _sweep(profile, angle, segments, frame)
 
     @staticmethod
-    def torus(radius, tube, normal=Z, mid=O, *, segments=0):
-        """Full ring with centerline radius radius and circular tube radius tube."""
-        profile = CrossSection.circle(tube, segments).translate((radius, 0))
-        return profile.revolve(segments).transform(_frame(normal, mid))
+    def torus(radius, tube, normal=Z, mid=O, *, toward=None, angle=360, toward2=None,
+              angle2=360, chord=False, segments=0):
+        """Sweep a tube of radius tube along a centerline of radius radius."""
+        frame = _frame(normal, mid, None if angle == angle2 == 360 else toward)
+        profile = _circle_profile(tube, segments, frame, toward2, angle2, chord)
+        return _sweep(profile.translate((radius, 0)), angle, segments, frame)
 
     @staticmethod
     def poly(vertices, faces):
@@ -197,63 +271,20 @@ class Shapes:
 
     @staticmethod
     def wedge(a1, b1, c, a2, b2, mid=O):
-        """Join two centered parallelograms with corresponding corners.
+        """Convex hull of two parallelograms centered at mid-c/2 and mid+c/2.
 
-        Their centers are mid-c/2 and mid+c/2. An edge vector can be zero to end
-        in a ridge or a tip. Profiles must connect without crossing. On a warped
-        side the four edge midpoints bound a planar inner parallelogram.
+        Either end can collapse to a ridge or a point.
         """
-        c = np.asarray(c, dtype=float)
-        vertices = []
-        corners = {}
-        rings = []
-        for center, a, b in ((-c/2, a1, b1), (c/2, a2, b2)):
-            a, b = np.asarray(a), np.asarray(b)
-            ring = []
-            for sa, sb in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-                point = center + (sa*a + sb*b)/2
-                key = tuple(point)
-                if key not in corners:
-                    corners[key] = len(vertices)
-                    vertices.append(point)
-                ring.append(corners[key])
-            rings.append(ring)
+        half_axis = np.asarray(c, dtype=float)/2
+        corners = []
+        for center, a, b in ((-half_axis, a1, b1), (half_axis, a2, b2)):
+            u, v = np.asarray(a)/2, np.asarray(b)/2
+            corners.extend((center-u-v, center+u-v, center+u+v, center-u+v))
 
-        bottom, top = rings
-        faces = [bottom[::-1], top]
-        for i in range(4):
-            j = (i + 1) % 4
-            faces.append([bottom[i], bottom[j], top[j], top[i]])
-
-        edge_centers = {}
-        triangles = []
-        for face in faces:
-            # After an edge collapses a quad can be a triangle, line, or point.
-            face = list(dict.fromkeys(face))
-            if len(face) < 3:
-                continue
-            mids = []
-            for i, j in zip(face, face[1:] + face[:1]):
-                edge = tuple(sorted((i, j)))
-                if edge not in edge_centers:
-                    edge_centers[edge] = len(vertices)
-                    vertices.append((vertices[i] + vertices[j])/2)
-                mids.append(edge_centers[edge])
-            for i, corner in enumerate(face):
-                triangles.append((corner, mids[i], mids[i-1]))
-            triangles.append((mids[0], mids[1], mids[2]))
-            if len(mids) == 4:
-                triangles.append((mids[0], mids[2], mids[3]))
-
-        points = np.asarray(vertices)
-        triangles = np.asarray(triangles, dtype=int).reshape(-1, 3)
-        p, q, r = points[triangles].transpose(1, 0, 2)
-        volume6 = np.sum(p * np.cross(q, r))
-        if volume6 == 0:
+        solid = Manifold.hull_points(corners)
+        if solid.is_empty() or solid.volume() <= 0:
             raise ValueError("Wedge must enclose a volume")
-        if volume6 < 0:
-            triangles = triangles[:, ::-1]
-        return _solid(points, triangles).translate(mid)
+        return solid.translate(mid)
 
 
 # Short module-level names for the same constructors.
@@ -360,20 +391,24 @@ class Mani3D:
     def box(self, a, b, c, mid=O):
         return self.fuse(Shapes.box(a, b, c, mid))
 
-    def cyl(self, radius, axis, mid=O, *, segments=0):
-        return self.fuse(Shapes.cyl(radius, axis, mid, segments=segments))
+    def cyl(self, radius, axis, mid=O, *, toward=None, angle=360, segments=0):
+        return self.fuse(Shapes.cyl(radius, axis, mid, toward=toward, angle=angle, segments=segments))
 
-    def cone(self, r1, r2, axis, mid=O, *, segments=0):
-        return self.fuse(Shapes.cone(r1, r2, axis, mid, segments=segments))
+    def cone(self, r1, r2, axis, mid=O, *, toward=None, angle=360, segments=0):
+        return self.fuse(Shapes.cone(r1, r2, axis, mid, toward=toward, angle=angle, segments=segments))
 
-    def pipe(self, outer, inner, axis, mid=O, *, segments=0):
-        return self.fuse(Shapes.pipe(outer, inner, axis, mid, segments=segments))
+    def pipe(self, outer, inner, axis, mid=O, *, toward=None, angle=360, segments=0):
+        return self.fuse(Shapes.pipe(outer, inner, axis, mid, toward=toward, angle=angle, segments=segments))
 
-    def sphere(self, radius, mid=O, *, segments=0):
-        return self.fuse(Shapes.sphere(radius, mid, segments=segments))
+    def sphere(self, radius, mid=O, *, axis=Z, toward=None, angle=360, toward2=None, angle2=360,
+               chord=False, segments=0):
+        return self.fuse(Shapes.sphere(radius, mid, axis=axis, toward=toward, angle=angle,
+                                      toward2=toward2, angle2=angle2, chord=chord, segments=segments))
 
-    def torus(self, radius, tube, normal=Z, mid=O, *, segments=0):
-        return self.fuse(Shapes.torus(radius, tube, normal, mid, segments=segments))
+    def torus(self, radius, tube, normal=Z, mid=O, *, toward=None, angle=360, toward2=None,
+              angle2=360, chord=False, segments=0):
+        return self.fuse(Shapes.torus(radius, tube, normal, mid, toward=toward, angle=angle,
+                                     toward2=toward2, angle2=angle2, chord=chord, segments=segments))
 
     def wedge(self, a1, b1, c, a2, b2, mid=O):
         return self.fuse(Shapes.wedge(a1, b1, c, a2, b2, mid))
