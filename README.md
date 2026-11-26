@@ -17,3 +17,5 @@ npm run export -- 2026/groddnet-2026-03.py --parts grace,plate --spacing 2.4 --o
 Use the [Python model](2026/groddnet-2026-03.py) or its [TypeScript counterpart](2026/groddnet-2026-03.ts). Saving a model or helper in this directory tree rebuilds the view. Click the background or press **P** to toggle the side panel. Part checkboxes and parameter edits update the model, URL and export command as you work.
 
 A Python model exposes `defaults` (setting names and values) and `parts` (named functions accepting the settings and selected names and returning a Manifold). Only selected parts are built. Omit `--parts` to build all of them. Each part becomes a named PrusaSlicer object. The default output is the project's basename with a `.3mf` extension.
+
+Call `mani3d.quality(5, 0.25)` at module level to set the model's circular resolution (degrees, mm). Use `quality(360/96, 0)` for 96 segments per turn. The **Circular quality** fields override these defaults when building parts, as do `--quality-angle 3.75 --quality-length 0` on either command. Explicit segment counts on individual primitives take precedence.

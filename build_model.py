@@ -6,6 +6,8 @@ from pathlib import Path
 import runpy
 import sys
 
+import mani3d
+
 
 def parse_value(key, raw, default):
     if isinstance(default, bool):
@@ -66,10 +68,17 @@ def main():
     sys.path.insert(0, str(Path(entry).resolve().parent))
     with contextlib.redirect_stdout(sys.stderr):
         project = runpy.run_path(entry)
+        degrees, length = mani3d.circular_quality
+        quality_defaults = {"quality-angle": degrees, "quality-length": length}
         if fmt == "describe":
-            data = json.dumps({"partNames": list(project["parts"]), "defaults": project["defaults"]}).encode()
+            data = json.dumps({"partNames": list(project["parts"]), "defaults": project["defaults"],
+                               "quality": quality_defaults}).encode()
         else:
-            data = render(project, json.loads(raw_options), fmt)
+            options = json.loads(raw_options)
+            if quality_defaults.keys() & options.keys():
+                mani3d.quality(float(options.pop("quality-angle", degrees)),
+                               float(options.pop("quality-length", length)))
+            data = render(project, options, fmt)
     sys.stdout.buffer.write(data)
 
 

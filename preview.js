@@ -80,7 +80,7 @@ function changeOption(key, value, delay = 0) {
     timer = setTimeout(refresh, delay);
 }
 
-function drawControls({ partNames = [], defaults: settings = {} }) {
+function drawControls({ partNames = [], defaults: settings = {}, quality = {} }) {
     const query = options();
     const fields = [];
     if (partNames.length) {
@@ -98,11 +98,15 @@ function drawControls({ partNames = [], defaults: settings = {} }) {
         }
         fields.push(parts);
     }
-    if (Object.keys(settings).length) {
-        const parameters = group('Parameters');
-        for (const [key, fallback] of Object.entries(settings)) {
+    const qualityLabels = { 'quality-angle': 'Angle (°)', 'quality-length': 'Min edge (mm)' };
+    for (const [title, values, labels] of [['Parameters', settings, {}], ['Circular quality', quality, qualityLabels]]) {
+        if (!Object.keys(values).length) {
+            continue;
+        }
+        const parameters = group(title);
+        for (const [key, fallback] of Object.entries(values)) {
             const type = { number: 'number', string: 'text', boolean: 'checkbox' }[typeof fallback];
-            const input = control(parameters, key, type);
+            const input = control(parameters, labels[key] ?? key, type);
             const value = query.get(key) ?? String(fallback);
             if (type === 'checkbox') {
                 input.checked = value === 'true';
