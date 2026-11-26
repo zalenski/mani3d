@@ -18,6 +18,6 @@ Use the [Python model](2026/groddnet-2026-03.py) or its [TypeScript counterpart]
 
 Scroll to zoom around the pointer. The last part of zooming out eases the selected parts back to the center. Hold **Shift** and scroll up to cut into the model from the camera side, or scroll down to restore it. The panel’s **Section** slider controls the same plane at any zoom. Cuts affect only the preview.
 
-A Python model exposes `defaults` (setting names and values) and `parts` (named functions accepting the settings and selected names and returning a Manifold). Only selected parts are built. Omit `--parts` to build all of them. Each part becomes a named PrusaSlicer object. The default output is the project's basename with a `.3mf` extension.
+A Python model exposes `defaults` (setting names and values) and `parts` (named functions accepting the settings and selected names and returning a Manifold). Only selected parts are built. With no selection, the runner builds `default_parts` if the model defines it, otherwise all parts. Use `--parts all` for the full catalog. Each part becomes a named PrusaSlicer object. The default output is the project's basename with a `.3mf` extension.
 
 Call `mani3d.quality(5, 0.25)` at module level to set the model's circular resolution (degrees, mm). Use `quality(360/96, 0)` for 96 segments per turn. The **Circular quality** fields override these defaults when building parts, as do `--quality-angle 3.75 --quality-length 0` on either command. Explicit segment counts on individual primitives take precedence.

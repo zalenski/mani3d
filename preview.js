@@ -81,20 +81,20 @@ function changeOption(key, value, delay = 0) {
     timer = setTimeout(refresh, delay);
 }
 
-function drawControls({ partNames = [], defaults: settings = {}, quality = {} }) {
+function drawControls({ partNames = [], defaultParts = partNames, partOptions = [], defaults: settings = {}, quality = {} }) {
     const query = options();
     const fields = [];
     if (partNames.length) {
         const parts = group('Parts');
         const raw = query.get('parts');
-        const selected = raw === null || raw === 'all' ? partNames : raw.split(',').map(s => s.trim());
+        const selected = raw === null ? defaultParts : raw === 'all' ? partNames : raw.split(',').map(s => s.trim());
         for (const name of partNames) {
             const input = control(parts, name, 'checkbox');
             input.value = name;
             input.checked = selected.includes(name);
             input.onchange = () => {
                 const checked = [...parts.querySelectorAll(':checked')].map(el => el.value);
-                changeOption('parts', checked.length === partNames.length ? null : checked.join(','));
+                changeOption('parts', checked.length === partNames.length ? 'all' : checked.join(','));
             };
         }
         fields.push(parts);
@@ -111,7 +111,12 @@ function drawControls({ partNames = [], defaults: settings = {}, quality = {} })
             const value = query.get(key) ?? String(fallback);
             if (type === 'checkbox') {
                 input.checked = value === 'true';
-                input.onchange = () => changeOption(key, input.checked === fallback ? null : String(input.checked));
+                input.onchange = () => {
+                    changeOption(key, input.checked === fallback ? null : String(input.checked));
+                    if (partOptions.includes(key)) {
+                        loadControls(true);
+                    }
+                };
             } else {
                 input.step = 'any';
                 input.value = value;
@@ -134,15 +139,22 @@ function drawControls({ partNames = [], defaults: settings = {}, quality = {} })
 }
 
 let schemaRequest = 0;
-async function loadControls() {
+async function loadControls(reconcileParts = false) {
     const id = ++schemaRequest;
     try {
-        const response = await fetch('/controls.json');
+        const response = await fetch('/controls.json?' + options());
         const schema = await response.json();
         if (!response.ok) {
             throw new Error(schema.error);
         }
         if (id === schemaRequest) {
+            const raw = options().get('parts');
+            if (reconcileParts && raw && raw !== 'all') {
+                const names = raw.split(',').map(s => s.trim()).filter(name => schema.partNames.includes(name));
+                if (names.join(',') !== raw) {
+                    changeOption('parts', names.join(','));
+                }
+            }
             drawControls(schema);
         }
     } catch (error) {

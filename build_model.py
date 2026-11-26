@@ -22,18 +22,10 @@ def parse_value(key, raw, default):
     return raw
 
 
-def render(project, options, fmt):
+def render(settings, builders, names, fmt):
     import numpy as np
     import trimesh
 
-    settings = project["defaults"].copy()
-    builders = project["parts"]
-    requested = options.pop("parts", "all")
-    names = list(builders) if requested == "all" else list(dict.fromkeys(s.strip() for s in requested.split(",")))
-    for key, raw in options.items():
-        if key not in settings:
-            raise ValueError(f"Unknown parameter {key!r}. Options: {', '.join(settings)}")
-        settings[key] = parse_value(key, raw, settings[key])
     for name in names:
         if name not in builders:
             raise ValueError(f"Unknown part {name!r}. Choose from: {', '.join(builders)}")
@@ -70,15 +62,32 @@ def main():
         project = runpy.run_path(entry)
         degrees, length = mani3d.circular_quality
         quality_defaults = {"quality-angle": degrees, "quality-length": length}
+        options = json.loads(raw_options)
         if fmt == "describe":
-            data = json.dumps({"partNames": list(project["parts"]), "defaults": project["defaults"],
-                               "quality": quality_defaults}).encode()
+            options = {key: options[key] for key in project.get("part_options", []) if key in options}
+        requested = options.pop("parts", None)
+        if quality_defaults.keys() & options.keys():
+            mani3d.quality(float(options.pop("quality-angle", degrees)),
+                           float(options.pop("quality-length", length)))
+        settings = project["defaults"].copy()
+        for key, raw in options.items():
+            if key not in settings:
+                raise ValueError(f"Unknown parameter {key!r}. Options: {', '.join(settings)}")
+            settings[key] = parse_value(key, raw, settings[key])
+        catalog = project["parts"]
+        builders = catalog(settings) if callable(catalog) else catalog
+        default_names = project.get("default_parts", list(builders))
+        if fmt == "describe":
+            data = json.dumps({"partNames": list(builders), "defaultParts": default_names,
+                               "partOptions": project.get("part_options", []),
+                               "defaults": project["defaults"], "quality": quality_defaults}).encode()
         else:
-            options = json.loads(raw_options)
-            if quality_defaults.keys() & options.keys():
-                mani3d.quality(float(options.pop("quality-angle", degrees)),
-                               float(options.pop("quality-length", length)))
-            data = render(project, options, fmt)
+            names = default_names
+            if requested == "all":
+                names = list(builders)
+            elif requested is not None:
+                names = list(dict.fromkeys(s.strip() for s in requested.split(",")))
+            data = render(settings, builders, names, fmt)
     sys.stdout.buffer.write(data)
 
 

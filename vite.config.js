@@ -13,12 +13,13 @@ export function previewPlugin(project, defaults) {
                 response.setHeader('Content-Type', 'application/json');
                 response.end(JSON.stringify({ project, defaults }));
             });
-            server.middlewares.use('/controls.json', async (_request, response) => {
+            server.middlewares.use('/controls.json', async (request, response) => {
                 response.setHeader('Content-Type', 'application/json');
                 response.setHeader('Cache-Control', 'no-store');
                 try {
                     if (entry.endsWith('.py')) {
-                        response.end(await runPython(entry, {}, 'describe'));
+                        const options = Object.fromEntries(new URL(request.url, 'http://localhost').searchParams);
+                        response.end(await runPython(entry, options, 'describe'));
                     } else {
                         const { default: model } = await server.ssrLoadModule(entry);
                         response.end(JSON.stringify({ partNames: model?.partNames, defaults: model?.defaults }));
