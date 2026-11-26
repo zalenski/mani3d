@@ -134,14 +134,17 @@ export function inspection(viewer, slider, onZoom) {
         shift.addScaledVector(forward, newRadius-radius);
         // The orbit pivot is the world origin in model-viewer's scene.
         const target = scene.target.worldToLocal(shift);
-        // Ease from cursor zoom to the selected model's center over the last
-        // fifth of the visible span. Apply only this wheel step's share.
+        // Ease the pivot and section back over the last fifth of the visible span.
+        // Apply only this wheel step's share.
         const widest = Math.tan(MathUtils.degToRad(maxFov/2));
         const start = 0.8*widest;
         if (delta > 0 && nextTangent > start) {
             const remaining = span => MathUtils.smoothstep(widest - span, 0, widest - start);
             const keep = nextFov === maxFov ? 0 : remaining(nextTangent)/remaining(tangent);
             target.lerpVectors(scene.boundingBox.getCenter(new Vector3()), target, keep);
+            if (fraction > 0) {
+                setSection(fraction*keep);
+            }
         }
         scene.setTarget(target.x, target.y, target.z);
         controls.setOrbit(undefined, undefined, newRadius);
