@@ -1,4 +1,5 @@
 import '@google/model-viewer';
+import { inspection } from './inspection.js';
 
 const viewer = document.querySelector('model-viewer');
 const status = document.querySelector('output');
@@ -170,13 +171,15 @@ function togglePanel() {
     }
 }
 
+let cameraMoved = false;
+const inspect = inspection(viewer, panel.querySelector('[data-section]'), () => { cameraMoved = true; });
 let press;
 viewer.addEventListener('pointerdown', event => {
     press = [event.clientX, event.clientY];
 });
 viewer.addEventListener('click', event => {
     if (press && Math.hypot(event.clientX - press[0], event.clientY - press[1]) < 4
-        && !viewer.positionAndNormalFromPoint(event.clientX, event.clientY)) {
+        && !inspect.pick(event.clientX, event.clientY)) {
         togglePanel();
     }
 });
@@ -203,8 +206,14 @@ copy.onclick = async () => {
 };
 
 let viewedParts;
-let cameraMoved = false;
-const initialCamera = { cameraOrbit: viewer.cameraOrbit, cameraTarget: viewer.cameraTarget, fieldOfView: viewer.fieldOfView };
+let savedSection = 0;
+let savedCamera;
+viewer.addEventListener('load', () => {
+    if (savedCamera) {
+        inspect.restoreCamera(savedCamera);
+    }
+    inspect.setSection(savedSection);
+});
 viewer.addEventListener('camera-change', event => {
     if (event.detail.source === 'user-interaction') {
         cameraMoved = true;
@@ -213,16 +222,15 @@ viewer.addEventListener('camera-change', event => {
 
 function replaceModel(src, parts) {
     const previous = viewer.getAttribute('src');
-    if (src && viewer.loaded && parts === viewedParts && cameraMoved) {
-        const { theta, phi, radius } = viewer.getCameraOrbit();
-        const { x, y, z } = viewer.getCameraTarget();
-        viewer.cameraOrbit = `${theta}rad ${phi}rad ${radius}m`;
-        viewer.cameraTarget = `${x}m ${y}m ${z}m`;
-        viewer.fieldOfView = `${viewer.getFieldOfView()}deg`;
-    } else if (parts !== viewedParts) {
-        Object.assign(viewer, initialCamera);
+    if (!src || parts !== viewedParts) {
+        savedCamera = undefined;
+        savedSection = 0;
         cameraMoved = false;
+    } else if (viewer.loaded) {
+        savedCamera = cameraMoved ? inspect.saveCamera() : undefined;
+        savedSection = inspect.fraction;
     }
+    inspect.setSection(0);
     viewedParts = parts;
     if (src) {
         viewer.src = src;

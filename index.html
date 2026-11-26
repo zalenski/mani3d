@@ -29,12 +29,13 @@
     }
 </style>
 <main>
-    <model-viewer camera-controls interaction-prompt="none" alt="3D model"></model-viewer>
+    <model-viewer min-field-of-view="0.5deg" max-field-of-view="70deg" camera-controls interaction-prompt="none" alt="3D model"></model-viewer>
     <output aria-live="polite"></output>
 </main>
 <aside hidden aria-label="Model options">
     <header><strong></strong><button data-close aria-label="Close panel">Close</button></header>
     <form></form>
+    <label>Section <input type="range" min="0" max="1" step="0.001" value="0" data-section></label>
     <code></code>
     <div class="actions"><button data-copy>Copy command</button><a download>Download 3MF</a></div>
 </aside>
