@@ -1,8 +1,9 @@
-import { access, rename, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildModel } from './build.js';
+import { exportFilename } from './export.js';
 
 async function main() {
     const [command, ...args] = process.argv.slice(2);
@@ -32,11 +33,12 @@ async function main() {
         if (port || host) {
             throw new Error('--port and --host are preview options.');
         }
-        const destination = out ?? path.basename(project, path.extname(project)) + '.3mf';
+        const destination = out ?? path.join('out', exportFilename(path.basename(project), options.parts));
         if (path.extname(destination).toLowerCase() !== '.3mf') {
             throw new Error('Choose a .3mf output file.');
         }
         const bytes = await buildModel(path.resolve(project), options, '3mf');
+        await mkdir(path.dirname(destination), { recursive: true });
         const temp = destination + '.' + randomUUID() + '.tmp';
         try {
             await writeFile(temp, bytes, { flag: 'wx' });

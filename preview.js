@@ -1,4 +1,5 @@
 import '@google/model-viewer';
+import { exportFilename } from './export.js';
 import { inspection } from './inspection.js';
 
 const viewer = document.querySelector('model-viewer');
@@ -38,7 +39,7 @@ function updateActions(query) {
     }
     command.textContent = args.map(shellArg).join(' ');
     download.href = '/export.3mf?' + query;
-    download.download = filename.replace(/\.[^.]+$/, '') + '.3mf';
+    download.download = exportFilename(filename, query.get('parts'));
     const empty = query.get('parts') === '';
     download.hidden = empty;
     copy.disabled = empty;
