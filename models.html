@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Models · Manifold</title>
+<style>
+    body { margin: 0; background: #e9edf0; color: #20323a; font: 1rem system-ui, sans-serif; }
+    main { max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+    ul { padding: 0; list-style: none; }
+    li { border-top: 1px solid #bbc5c9; }
+    a { display: block; padding: .65rem .25rem; color: #173d54; overflow-wrap: anywhere; }
+    a:hover, a:focus-visible { background: #fafbfb; }
+</style>
+<main>
+    <h1>Models</h1>
+    <p role="status">Loading…</p>
+    <ul></ul>
+</main>
+<script type="module">
+    const status = document.querySelector('[role=status]');
+    try {
+        const response = await fetch('/models.json');
+        const models = await response.json();
+        if (!response.ok) {
+            throw new Error(models.error);
+        }
+        const rows = models.map(model => {
+            const row = document.createElement('li');
+            const link = document.createElement('a');
+            link.href = '/view?' + new URLSearchParams({ model });
+            link.textContent = model;
+            row.append(link);
+            return row;
+        });
+        document.querySelector('ul').replaceChildren(...rows);
+        status.textContent = models.length ? '' : 'No Python files found.';
+        status.hidden = models.length > 0;
+    } catch (error) {
+        status.textContent = error.message;
+    }
+</script>
+</html>

@@ -10,12 +10,13 @@ python -m pip install -r requirements.txt
 The [.python-version](.python-version) file selects `manifold` in this directory. Preview or export with the same options:
 
 ```sh
+npm run dev # Browse Python files in this directory tree
 npm run dev -- 2026/groddnet-2026-03.py --parts grace,plate --spacing 2.4
 npm run export -- 2026/groddnet-2026-03.py --parts grace,plate --spacing 2.4 # Defaults to out/groddnet-2026-03-grace-plate.3mf
 npm run export -- 2026/groddnet-2026-03.py --parts grace,plate --spacing 2.4 --out kitchen.3mf
 ```
 
-Use the [Python model](2026/groddnet-2026-03.py) or its [TypeScript counterpart](2026/groddnet-2026-03.ts). Saving a model or helper in this directory tree rebuilds the view. Click the background or press **P** to toggle the side panel. Part checkboxes and parameter edits update the model, URL and export command as you work.
+Use the [Python model](2026/groddnet-2026-03.py) or its [TypeScript counterpart](2026/groddnet-2026-03.ts). Saving a model or helper in this directory tree rebuilds the view. Click the background or press **P** to toggle the side panel. **All models** returns to the Python file list. Part checkboxes and parameter edits update the model, URL and export command as you work.
 
 Scroll to zoom around the pointer. The last part of zooming out eases the selected parts back to the center and gradually removes the section cut. Hold **Shift** and scroll up to cut into the model from the camera side, or scroll down to restore it. The panel’s **Section** slider controls the same plane at any zoom. Cuts affect only the preview.
 

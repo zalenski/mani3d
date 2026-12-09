@@ -7,9 +7,16 @@ const status = document.querySelector('output');
 const panel = document.querySelector('aside');
 const form = panel.querySelector('form');
 const command = panel.querySelector('code');
-const download = panel.querySelector('a');
+const download = panel.querySelector('a[download]');
 const copy = panel.querySelector('[data-copy]');
-const { project, defaults } = await (await fetch('/project.json')).json();
+const model = new URLSearchParams(location.search).get('model');
+const projectResponse = await fetch('/project.json?' + requestQuery());
+const { project, defaults, error } = await projectResponse.json();
+if (!projectResponse.ok) {
+    status.textContent = error;
+    panel.hidden = false;
+    throw new Error(error);
+}
 const filename = project.split('/').pop();
 panel.querySelector('strong').textContent = filename;
 viewer.alt = '3D model from ' + project;
@@ -29,7 +36,17 @@ function shellArg(value) {
 }
 
 function options() {
-    return new URLSearchParams(location.search);
+    const query = new URLSearchParams(location.search);
+    query.delete('model');
+    return query;
+}
+
+function requestQuery(query) {
+    const params = new URLSearchParams(query);
+    if (model !== null) {
+        params.set('model', model);
+    }
+    return params;
 }
 
 function updateActions(query) {
@@ -38,7 +55,7 @@ function updateActions(query) {
         args.push('--' + key + '=' + value);
     }
     command.textContent = args.map(shellArg).join(' ');
-    download.href = '/export.3mf?' + query;
+    download.href = '/export.3mf?' + requestQuery(query);
     download.download = exportFilename(filename, query.get('parts'));
     const empty = query.get('parts') === '';
     download.hidden = empty;
@@ -143,7 +160,7 @@ let schemaRequest = 0;
 async function loadControls(reconcileParts = false) {
     const id = ++schemaRequest;
     try {
-        const response = await fetch('/controls.json?' + options());
+        const response = await fetch('/controls.json?' + requestQuery(options()));
         const schema = await response.json();
         if (!response.ok) {
             throw new Error(schema.error);
@@ -266,7 +283,7 @@ async function refresh() {
     }
     status.textContent = 'Building model…';
     try {
-        const response = await fetch('/preview.glb?' + query);
+        const response = await fetch('/preview.glb?' + requestQuery(query));
         if (!response.ok) {
             throw new Error(await response.text());
         }

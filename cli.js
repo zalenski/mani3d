@@ -26,8 +26,10 @@ async function main() {
     if (positionals.length > 1) {
         throw new Error('Pass one project file. Use --key value for settings.');
     }
-    const project = positionals[0] ?? 'main.ts';
-    await access(project);
+    const project = positionals[0] ?? (command === 'export' ? 'main.ts' : undefined);
+    if (project) {
+        await access(project);
+    }
     const { out, port, host, ...options } = values;
     if (command === 'export') {
         if (port || host) {
