@@ -23,6 +23,7 @@
     label { display: flex; gap: .6rem; align-items: center; margin: .4rem 0; }
     input:not([type=checkbox]) { min-width: 0; width: 55%; margin-left: auto; padding: .35rem; font: inherit; }
     code { display: block; margin: 1rem 0; padding: .6rem; background: #edf1f2; overflow-wrap: anywhere; }
+    [data-export-path] { overflow-wrap: anywhere; }
     button, a { cursor: pointer; }
     @media (max-width: 580px) {
         body { flex-direction: column; }
@@ -38,6 +39,13 @@
     <nav><a href="/models.html">All models</a></nav>
     <form></form>
     <label>Section <input type="range" min="0" max="1" step="0.001" value="0" data-section></label>
+    <fieldset>
+        <legend>Export</legend>
+        <label>Revision <input type="number" min="1" step="1" required data-export-number></label>
+        <p data-export-error role="status" hidden></p>
+        <p data-export-path hidden><samp></samp></p>
+        <p data-export-status role="status" hidden></p>
+    </fieldset>
     <code></code>
     <div class="actions"><button data-copy>Copy command</button><a download>Download 3MF</a></div>
 </aside>

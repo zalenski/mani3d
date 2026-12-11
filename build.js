@@ -4,8 +4,23 @@ import { toArrayBuffer } from 'manifold-3d/lib/export-model';
 import { to3dmodelSimple, fileForContentTypes, FileForRelThumbnail } from '@jscadui/3mf-export';
 import { strToU8, zipSync } from 'fflate';
 import { spawn } from 'node:child_process';
+import { readdir } from 'node:fs/promises';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
+import { latestExportNumber } from './export.js';
+
+export async function readExportNumber(directory, filename) {
+    try {
+        const files = await readdir(directory, { withFileTypes: true });
+        return latestExportNumber(path.basename(filename), files.filter(file => file.isFile()).map(file => file.name));
+    } catch (error) {
+        if (error.code === 'ENOENT') {
+            return 0;
+        }
+        throw error;
+    }
+}
 
 export function runPython(entry, options, format) {
     const script = fileURLToPath(new URL('./build_model.py', import.meta.url));

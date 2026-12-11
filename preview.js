@@ -1,5 +1,5 @@
 import '@google/model-viewer';
-import { exportFilename } from './export.js';
+import { exportFilename, parseExportNumber } from './export.js';
 import { inspection } from './inspection.js';
 
 const viewer = document.querySelector('model-viewer');
@@ -9,6 +9,10 @@ const form = panel.querySelector('form');
 const command = panel.querySelector('code');
 const download = panel.querySelector('a[download]');
 const copy = panel.querySelector('[data-copy]');
+const exportNumber = panel.querySelector('[data-export-number]');
+const exportError = panel.querySelector('[data-export-error]');
+const exportPath = panel.querySelector('[data-export-path]');
+const exportStatus = panel.querySelector('[data-export-status]');
 const model = new URLSearchParams(location.search).get('model');
 const projectResponse = await fetch('/project.json?' + requestQuery());
 const { project, defaults, error } = await projectResponse.json();
@@ -49,18 +53,114 @@ function requestQuery(query) {
     return params;
 }
 
-function updateActions(query) {
+let exportCheck;
+let altHeld = false;
+let defaultExportParts;
+
+async function checkExportFile(file, parts, number) {
+    const previous = exportCheck?.file === file ? exportCheck : undefined;
+    const check = { file, text: previous?.text ?? 'Checking out/…', pending: previous?.pending ?? true,
+        exists: previous?.exists };
+    exportCheck = check;
+    try {
+        const query = requestQuery({ number });
+        if (parts !== null) {
+            query.set('parts', parts);
+        }
+        const response = await fetch('/export-number.json?' + query);
+        const { exists, error } = await response.json();
+        if (!response.ok) {
+            throw new Error(error);
+        }
+        check.exists = exists;
+        check.text = exists ? 'File already exists. Hold Alt (Option on Mac) to add --overwrite.' : 'New file';
+    } catch (error) {
+        check.exists = undefined;
+        check.text = 'Could not check the file. ' + error.message;
+    }
+    check.pending = false;
+    if (exportCheck === check) {
+        updateActions(options());
+    }
+}
+
+function updateActions(query, recheck = false) {
+    const parts = query.get('parts') ?? defaultExportParts;
+    const exportQuery = new URLSearchParams(query);
+    if (parts != null) {
+        exportQuery.set('parts', parts);
+    }
     const args = ['npm', 'run', 'export', '--', project];
-    for (const [key, value] of query) {
+    for (const [key, value] of exportQuery) {
         args.push('--' + key + '=' + value);
     }
+    let number;
+    if (exportNumber.validity.valid && exportNumber.value) {
+        try {
+            number = parseExportNumber(exportNumber.value);
+        } catch {
+            // An invalid revision disables both export actions below.
+        }
+    }
+    if (number !== undefined) {
+        args.push('--number=' + number);
+    }
+    const disabled = parts === undefined || parts === '' || number === undefined;
+    const file = disabled ? undefined : exportFilename(filename, parts, number);
+    if (disabled) {
+        exportCheck = undefined;
+    } else if (!panel.hidden && (recheck || exportCheck?.file !== file)) {
+        checkExportFile(file, parts, number);
+    }
+    const check = exportCheck?.file === file ? exportCheck : undefined;
+    if (check?.exists && altHeld) {
+        args.push('--overwrite');
+    }
     command.textContent = args.map(shellArg).join(' ');
-    download.href = '/export.3mf?' + requestQuery(query);
-    download.download = exportFilename(filename, query.get('parts'));
-    const empty = query.get('parts') === '';
-    download.hidden = empty;
-    copy.disabled = empty;
+    download.href = '/export.3mf?' + requestQuery(exportQuery);
+    download.download = file ?? '';
+    download.hidden = disabled;
+    copy.disabled = disabled || Boolean(check?.pending);
+    exportPath.hidden = disabled;
+    exportPath.querySelector('samp').textContent = file ? 'out/' + file : '';
+    exportStatus.hidden = !check;
+    exportStatus.textContent = check?.exists && altHeld ? 'Overwrite enabled while Alt is held.' : check?.text ?? '';
 }
+
+function setAltHeld(held) {
+    if (altHeld !== held) {
+        altHeld = held;
+        updateActions(options());
+    }
+}
+
+let exportNumberEdited = false;
+async function loadExportNumber() {
+    if (exportNumberEdited) {
+        updateActions(options(), true);
+        return;
+    }
+    try {
+        const response = await fetch('/export-number.json?' + requestQuery());
+        const { latest, error } = await response.json();
+        if (!response.ok) {
+            throw new Error(error);
+        }
+        if (!exportNumberEdited) {
+            exportNumber.value = Math.max(1, latest);
+        }
+        updateActions(options(), true);
+        exportError.hidden = true;
+    } catch (error) {
+        exportError.textContent = error.message;
+        exportError.hidden = false;
+    }
+}
+
+exportNumber.oninput = () => {
+    exportNumberEdited = true;
+    updateActions(options());
+};
 
 function group(name) {
     const fields = document.createElement('fieldset');
@@ -93,7 +193,7 @@ function changeOption(key, value, delay = 0) {
         url.searchParams.set(key, value);
     }
     history.replaceState(null, '', url);
-    updateActions(url.searchParams);
+    updateActions(options());
     revision++;
     clearTimeout(timer);
     timer = setTimeout(refresh, delay);
@@ -102,7 +202,10 @@ function changeOption(key, value, delay = 0) {
 function drawControls({ partNames = [], defaultParts = partNames, partOptions = [], defaults: settings = {}, quality = {} }) {
     const query = options();
     const fields = [];
+    defaultExportParts = null;
     if (partNames.length) {
+        const defaultsAreAll = defaultParts.length === partNames.length && defaultParts.every((name, i) => name === partNames[i]);
+        defaultExportParts = defaultsAreAll ? 'all' : defaultParts.join(',');
         const parts = group('Parts');
         const raw = query.get('parts');
         const selected = raw === null ? defaultParts : raw === 'all' ? partNames : raw.split(',').map(s => s.trim());
@@ -130,6 +233,9 @@ function drawControls({ partNames = [], defaultParts = partNames, partOptions = 
             if (type === 'checkbox') {
                 input.checked = value === 'true';
                 input.onchange = () => {
+                    if (partOptions.includes(key)) {
+                        defaultExportParts = undefined;
+                    }
                     changeOption(key, input.checked === fallback ? null : String(input.checked));
                     if (partOptions.includes(key)) {
                         loadControls(true);
@@ -154,6 +260,7 @@ function drawControls({ partNames = [], defaultParts = partNames, partOptions = 
         fields.push(parameters);
     }
     form.replaceChildren(...fields);
+    updateActions(query);
 }
 
 let schemaRequest = 0;
@@ -178,6 +285,10 @@ async function loadControls(reconcileParts = false) {
     } catch (error) {
         if (id === schemaRequest) {
             form.textContent = error.message;
+            if (defaultExportParts === undefined) {
+                defaultExportParts = null;
+                updateActions(options());
+            }
         }
     }
 }
@@ -186,6 +297,7 @@ function openPanel() {
     if (panel.hidden) {
         panel.hidden = false;
         loadControls();
+        loadExportNumber();
     }
 }
 function closePanel() {
@@ -214,6 +326,7 @@ viewer.addEventListener('click', event => {
     }
 });
 window.addEventListener('keydown', event => {
+    setAltHeld(event.altKey);
     if (!panel.hidden && event.key === 'Escape') {
         closePanel();
     } else if (event.key.toLowerCase() === 'p' && !event.ctrlKey && !event.metaKey && !event.altKey
@@ -222,9 +335,22 @@ window.addEventListener('keydown', event => {
         togglePanel();
     }
 });
+window.addEventListener('keyup', event => setAltHeld(event.altKey));
+window.addEventListener('blur', () => setAltHeld(false));
+function refreshExportStatus() {
+    if (!panel.hidden) {
+        loadExportNumber();
+    }
+}
+window.addEventListener('focus', refreshExportStatus);
+import.meta.hot.on('exports-changed', refreshExportStatus);
 form.onsubmit = event => event.preventDefault();
 panel.querySelector('[data-close]').onclick = closePanel;
-copy.onclick = async () => {
+const recheckCopyDestination = () => updateActions(options(), true);
+copy.addEventListener('pointerenter', recheckCopyDestination);
+copy.addEventListener('focus', recheckCopyDestination);
+copy.onclick = async event => {
+    setAltHeld(event.altKey);
     try {
         await navigator.clipboard.writeText(command.textContent);
     } catch {

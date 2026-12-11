@@ -12,7 +12,7 @@ The [.python-version](.python-version) file selects `manifold` in this directory
 ```sh
 npm run dev # Browse Python files in this directory tree
 npm run dev -- 2026/groddnet-2026-03.py --parts grace,plate --spacing 2.4
-npm run export -- 2026/groddnet-2026-03.py --parts grace,plate --spacing 2.4 # Defaults to out/groddnet-2026-03-grace-plate.3mf
+npm run export -- 2026/groddnet-2026-03.py --parts grace,plate --spacing 2.4 # Starts at out/groddnet-2026-03-r1-grace-plate.3mf
 npm run export -- 2026/groddnet-2026-03.py --parts grace,plate --spacing 2.4 --out kitchen.3mf
 ```
 
@@ -22,6 +22,8 @@ Scroll to zoom around the pointer. The last part of zooming out eases the select
 
 A Python model exposes `defaults` (setting names and values) and `parts` (named functions accepting the settings and selected names and returning a Manifold). Only selected parts are built. With no selection, the runner builds `default_parts` if the model defines it, otherwise all parts. Use `--parts all` for the full catalog. Each part becomes a named PrusaSlicer object.
 
-CLI exports go to `out/` by default, with the selected parts in the filename. `--parts all` adds `-all`, and omitting `--parts` uses the project name alone. `--out` sets the exact path, relative to the current directory unless absolute. Browser downloads use the same filename convention.
+CLI exports go to `out/` by default. The name is `<model>-r<number>-<parts>.3mf`. The default is the highest revision for the model across its numbered exports in `out/`, or 1. Choose a revision manually with `--number 4`. Different part selections can share a revision. Replacing an existing file requires `--overwrite`, including when `--out` sets the exact path. `--parts all` adds `-all`, and omitting `--parts` omits the part suffix.
+
+The preview panel prefills **Revision** from `out/` and shows the exact relative path and whether it exists. Hold **Alt** (**Option** on Mac) while copying a command for an existing file to include `--overwrite`. The browser handles saving its downloads.
 
 Call `mani3d.quality(5, 0.25)` at module level to set the model's circular resolution (degrees, mm). Use `quality(360/96, 0)` for 96 segments per turn. The **Circular quality** fields override these defaults when building parts, as do `--quality-angle 3.75 --quality-length 0` on either command. Explicit segment counts on individual primitives take precedence.

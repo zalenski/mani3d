@@ -1,6 +1,7 @@
-import { readdir } from 'node:fs/promises';
+import { lstat, readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { buildModel, runPython } from './build.js';
+import { buildModel, readExportNumber, runPython } from './build.js';
+import { exportFilename, parseExportNumber } from './export.js';
 
 async function pythonFiles(root, directory = '') {
     const entries = await readdir(path.join(root, directory), { withFileTypes: true });
@@ -21,6 +22,7 @@ export function previewPlugin(project, defaults = {}) {
         name: 'manifold-preview',
         configureServer(server) {
             const root = server.config.root;
+            const out = path.join(root, 'out');
             let models;
             function listModels() {
                 models ??= pythonFiles(root).then(files => files.sort((a, b) => a.localeCompare(b))).catch(error => {
@@ -90,6 +92,28 @@ export function previewPlugin(project, defaults = {}) {
                     response.end(JSON.stringify({ error: error.message }));
                 }
             });
+            server.middlewares.use('/export-number.json', async (request, response) => {
+                response.setHeader('Content-Type', 'application/json');
+                response.setHeader('Cache-Control', 'no-store');
+                try {
+                    const { entry, options } = await selection(request);
+                    if (options.number === undefined) {
+                        response.end(JSON.stringify({ latest: await readExportNumber(out, entry) }));
+                    } else {
+                        const number = parseExportNumber(options.number);
+                        const filename = exportFilename(path.basename(entry), options.parts, number);
+                        const file = await lstat(path.join(out, filename)).catch(error => {
+                            if (error.code !== 'ENOENT') {
+                                throw error;
+                            }
+                        });
+                        response.end(JSON.stringify({ exists: file !== undefined }));
+                    }
+                } catch (error) {
+                    response.statusCode = 400;
+                    response.end(JSON.stringify({ error: error.message }));
+                }
+            });
             function serveModel(format) {
                 return async (request, response) => {
                     response.setHeader('Cache-Control', 'no-store');
@@ -114,6 +138,9 @@ export function previewPlugin(project, defaults = {}) {
             server.middlewares.use('/preview.glb', serveModel('glb'));
             server.middlewares.use('/export.3mf', serveModel('3mf'));
             server.watcher.on('all', (event, file) => {
+                if ((event === 'add' || event === 'unlink') && path.dirname(file) === out && /\.3mf$/i.test(file)) {
+                    server.ws.send({ type: 'custom', event: 'exports-changed' });
+                }
                 if (event === 'add' || event === 'unlink' || event === 'addDir' || event === 'unlinkDir') {
                     models = undefined;
                 }
